@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Hand Tracking Color Catcher</title>
+
+  <!-- MediaPipe + p5.js -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/p5/lib/p5.min.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: linear-gradient(135deg, #2b5876, #4e4376);
+      font-family: "Poppins", sans-serif;
+      overflow: hidden;
+    }
+
+    canvas {
+      border: 3px solid rgba(255, 255, 255, 0.3);
+      border-radius: 20px;
+      box-shadow: 0px 0px 30px rgba(0, 255, 255, 0.4);
+    }
+
+    .scoreboard {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 25px;
+      background: rgba(0, 0, 0, 0.5);
+      border-radius: 15px;
+      color: #fff;
+      font-size: 20px;
+      font-weight: bold;
+      box-shadow: 0px 0px 20px rgba(255, 255, 255, 0.3);
+    }
+
+    .paused {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: white;
+      font-size: 32px;
+      font-weight: bold;
+      background: rgba(0,0,0,0.6);
+      padding: 20px 40px;
+      border-radius: 15px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="scoreboard" id="scoreDisplay">Score: 0</div>
+  <div class="paused" id="pausedText">⏸ Game Paused (No Hand)</div>
+
+<script>
+let catcherX = 200;
+let balls = [];
+let score = 0;
+let video;
+let hands;
+let camera;
+let gamePaused = true; // start paused until hand appears
+let lastHandSeen = 0;  // track last time a hand was detected
+
+// Setup p5 canvas
+function setup() {
+  createCanvas(500, 400);
+
+  // Setup camera
+  video = createCapture(VIDEO);
+  video.size(640, 480);
+  video.hide();
+
+  hands = new Hands({locateFile: (file) => {
+    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+  }});
+
+  hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.7
+  });
+
+  hands.onResults(gotHands);
+
+  camera = new Camera(video.elt, {
+    onFrame: async () => {
+      await hands.send({image: video.elt});
+    },
+    width: 640,
+    height: 480
+  });
+  camera.start();
+
+  // Spawn balls
+  setInterval(() => {
+    if (!gamePaused) { // only spawn when running
+      balls.push({
+        x: random(20, 480),
+        y: 0,
+        color: color(random(255), random(255), random(255))
+      });
+    }
+  }, 1500);
+}
+
+function draw() {
+  clear(); // transparent canvas so CSS bg shows
+
+  // If no hand detected for >1 sec → pause
+  if (millis() - lastHandSeen > 1000) {
+    gamePaused = true;
+    document.getElementById("pausedText").style.display = "block";
+  } else {
+    gamePaused = false;
+    document.getElementById("pausedText").style.display = "none";
+  }
+
+  // Draw catcher
+  push();
+  drawingContext.shadowBlur = 25;
+  drawingContext.shadowColor = "cyan";
+  fill("rgba(0,255,255,0.8)");
+  rect(catcherX - 50, height - 30, 100, 20, 10);
+  pop();
+
+  // Only move balls if game is running
+  if (!gamePaused) {
+    for (let i = balls.length - 1; i >= 0; i--) {
+      let b = balls[i];
+      push();
+      drawingContext.shadowBlur = 20;
+      drawingContext.shadowColor = "white";
+      fill(b.color);
+      ellipse(b.x, b.y, 25, 25);
+      pop();
+
+      b.y += 4;
+
+      // Check collision
+      if (
+        b.y > height - 40 &&
+        b.x > catcherX - 50 &&
+        b.x < catcherX + 50
+      ) {
+        score++;
+        document.getElementById("scoreDisplay").innerText = "Score: " + score;
+        balls.splice(i, 1);
+      } else if (b.y > height) {
+        balls.splice(i, 1);
+      }
+    }
+  } else {
+    // If paused → freeze balls in place
+    for (let b of balls) {
+      push();
+      drawingContext.shadowBlur = 20;
+      drawingContext.shadowColor = "white";
+      fill(b.color);
+      ellipse(b.x, b.y, 25, 25);
+      pop();
+    }
+  }
+}
+
+// Hand detection results
+function gotHands(results) {
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    let hand = results.multiHandLandmarks[0];
+   let x = hand[8].x; // index finger tip
+let targetX = x * width;
+catcherX = catcherX + (targetX - catcherX) * 0.1; // smooth transition
+
+    lastHandSeen = millis(); // update last time hand seen
+  }
+}
+</script>
+</body>
+</html>
